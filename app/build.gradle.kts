@@ -115,6 +115,12 @@ android {
         }
     }
 
+    // El modelo se carga con memory mapping (TfLitePodClassifier): eso exige
+    // que el .tflite quede SIN comprimir dentro del APK.
+    androidResources {
+        noCompress += "tflite"
+    }
+
     testOptions {
         unitTests {
             isIncludeAndroidResources = true

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.core.graphics.scale
 import com.cacaoscan.ml.InputNormalization
 import com.cacaoscan.ml.ModelSpec
+import com.cacaoscan.ml.ResizeMode
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.min
@@ -16,9 +17,12 @@ import kotlin.math.min
  * pruebas unitarias corrientes y no cambia cuando se cambia el runtime de
  * inferencia.
  *
- * El recorte central se aplica ANTES de reescalar: deformar la vaina estirando
- * la imagen a un cuadrado alteraria su forma, que es justamente una de las
- * caracteristicas que el modelo aprende.
+ * Como se lleva la foto al tamano de entrada lo decide [ModelSpec.resizeMode],
+ * y debe coincidir con lo que se hizo al entrenar: CENTER_CROP recorta el
+ * cuadrado central antes de reescalar; STRETCH reescala la imagen completa
+ * (lo que hace image_dataset_from_directory, usado para entrenar el modelo
+ * actual). Usar un modo distinto al del entrenamiento no produce errores,
+ * solo predicciones peores.
  */
 class BitmapPreprocessor(private val spec: ModelSpec) {
 
@@ -28,16 +32,24 @@ class BitmapPreprocessor(private val spec: ModelSpec) {
             val pixels = spec.inputWidth * spec.inputHeight * CHANNELS
             return when (spec.normalization) {
                 InputNormalization.UINT8_RAW -> pixels
-                else -> pixels * Float.SIZE_BYTES
+                InputNormalization.ZERO_TO_ONE,
+                InputNormalization.MINUS_ONE_TO_ONE,
+                InputNormalization.RAW_0_255,
+                -> pixels * Float.SIZE_BYTES
             }
         }
 
     /**
-     * Recorta el centro de [bitmap], lo reescala al tamano de entrada y lo
+     * Ajusta [bitmap] al tamano de entrada segun [ModelSpec.resizeMode] y lo
      * normaliza segun [ModelSpec.normalization].
      */
     fun toInputBuffer(bitmap: Bitmap): ByteBuffer {
-        val prepared = resize(cropCenterSquare(bitmap))
+        val framed = when (spec.resizeMode) {
+            ResizeMode.CENTER_CROP -> cropCenterSquare(bitmap)
+            ResizeMode.STRETCH -> bitmap
+        }
+        val prepared = resize(framed)
+        if (framed !== bitmap && framed !== prepared) framed.recycle()
         val buffer = ByteBuffer.allocateDirect(inputByteCount).order(ByteOrder.nativeOrder())
 
         val pixels = IntArray(prepared.width * prepared.height)
@@ -64,6 +76,12 @@ class BitmapPreprocessor(private val spec: ModelSpec) {
                     buffer.putFloat(r / 127.5f - 1f)
                     buffer.putFloat(g / 127.5f - 1f)
                     buffer.putFloat(b / 127.5f - 1f)
+                }
+
+                InputNormalization.RAW_0_255 -> {
+                    buffer.putFloat(r.toFloat())
+                    buffer.putFloat(g.toFloat())
+                    buffer.putFloat(b.toFloat())
                 }
             }
         }

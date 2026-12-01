@@ -14,15 +14,16 @@ Esteban Alberto Avila Corredor · Juan Sebastián Ropero Amado
 | | |
 |---|---|
 | Aplicación | **Funcional.** Compila, se instala y recorre el flujo completo |
-| Pruebas unitarias | **56, todas en verde** |
+| Pruebas unitarias | **82** (56 previas + 26 nuevas de modelo y agentes) |
 | Tamaño del APK (release) | **17,1 MB** sin el modelo — RNF08 fija 100 MB |
-| Modelo de IA | **No entrenado todavía.** La app arranca en modo demostración, señalizado en pantalla |
-| Exactitud (RNF04 ≥ 85 %) | **No evaluada.** No existe conjunto de prueba |
+| Modelo de IA | **Integrado:** MobileNetV3Large (TensorFlow Lite, 3,3 MB), ejecutado en el dispositivo |
+| Exactitud (RNF04 ≥ 85 %) | **86,8 %** sobre 280 imágenes de prueba (AUC 0,932): cumple. Detalle en [docs/07](docs/07-integracion-del-modelo.md) |
+| Agentes inteligentes | **2 agentes reactivos por reglas:** calidad de la captura y decisión sobre el resultado (`com.cacaoscan.agents`) |
 
-> **Importante:** mientras no exista el archivo `.tflite`, los resultados que muestra la aplicación
-> son **simulados**: `MockPodClassifier` no analiza la imagen. La pantalla de resultado muestra un
-> aviso permanente y cada registro del historial queda marcado como simulado. Ver
-> [docs/07-integracion-del-modelo.md](docs/07-integracion-del-modelo.md).
+> **Importante:** el modelo entrenado está en `app/src/main/assets/cacao_pod_classifier.tflite`. Si
+> ese archivo falta, la aplicación vuelve al modo demostración: `MockPodClassifier` no analiza la
+> imagen, la pantalla de resultado muestra un aviso permanente y cada registro del historial queda
+> marcado como simulado. Ver [docs/07-integracion-del-modelo.md](docs/07-integracion-del-modelo.md).
 
 ---
 
@@ -34,7 +35,7 @@ SDK 36.
 ```bash
 gradlew :app:assembleDebug        # compilar
 gradlew :app:installDebug         # compilar e instalar en un dispositivo conectado
-gradlew :app:testDebugUnitTest    # 56 pruebas unitarias
+gradlew :app:testDebugUnitTest    # 82 pruebas unitarias
 ```
 
 Desde Android Studio: abrir la carpeta del proyecto y pulsar *Run*.
@@ -51,6 +52,8 @@ com.cacaoscan
 ├── domain/        modelos, interfaces de repositorio, casos de uso
 ├── ml/            contrato del clasificador, preprocesamiento, interpretación,
 │                  implementación TensorFlow Lite e implementación de demostración
+├── agents/        agentes reactivos por reglas (calidad de captura y decisión),
+│                  bitácora agent_log; el núcleo es Kotlin puro
 ├── presentation/  pantallas Compose y ViewModels
 ├── security/      Keystore, bloqueo biométrico, autorización JWT (demostración)
 ├── navigation/    grafo de navegación
@@ -71,6 +74,7 @@ Acceso administrativo  (contraseña; se crea en el primer arranque)
    ↓
 Inicio
 ├── Escanear vaina  →  Cámara / Galería  →  Vista previa  →  Analizar  →  Resultado  →  Guardar
+│                      (agentes: foto rechazada · segunda foto · inconcluso · alerta de foco)
 ├── Historial       →  Detalle de la revisión  ·  Borrar todo (requiere autenticación)
 ├── Información     →  La monilia · Usar la app
 └── Seguridad local →  demostración académica de autenticación y autorización

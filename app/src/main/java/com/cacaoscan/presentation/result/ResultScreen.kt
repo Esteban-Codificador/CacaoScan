@@ -43,6 +43,8 @@ import com.cacaoscan.presentation.common.DemoModeBanner
 import com.cacaoscan.presentation.common.ErrorState
 import com.cacaoscan.presentation.common.PrimaryAction
 import com.cacaoscan.presentation.common.SecondaryAction
+import com.cacaoscan.presentation.scan.AgentNotice
+import com.cacaoscan.presentation.scan.AgentNoticeKind
 import com.cacaoscan.presentation.scan.ScanViewModel
 import com.cacaoscan.presentation.theme.CacaoTheme
 
@@ -104,6 +106,12 @@ fun ResultScreen(
             }
 
             ConditionCard(result = result)
+
+            // AgenteDecision: alerta informativa de posible foco. No cambia el
+            // resultado de esta vaina ni recomienda tratamientos.
+            state.focusAlert?.let { alert ->
+                AgentNotice(kind = AgentNoticeKind.FOCUS_ALERT, message = alert)
+            }
 
             Text(
                 text = "Este resultado es una orientacion basada en la fotografia. " +

@@ -16,12 +16,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -101,7 +105,13 @@ fun ScanScreen(
     ) { contentModifier ->
         when (state.step) {
             ScanStep.CLASSIFYING -> LoadingState(
-                message = "Analizando la vaina...",
+                message = "Revisando la foto y analizando la vaina...",
+                modifier = contentModifier,
+            )
+
+            ScanStep.INCONCLUSIVE -> InconclusiveContent(
+                message = state.inconclusiveMessage.orEmpty(),
+                onStartOver = viewModel::onStartOver,
                 modifier = contentModifier,
             )
 
@@ -113,6 +123,7 @@ fun ScanScreen(
             )
 
             ScanStep.CAPTURE -> CaptureContent(
+                secondPhotoRequest = state.secondPhotoRequest,
                 hasCameraPermission = hasCameraPermission,
                 onRequestPermission = {
                     permissionLauncher.launch(Manifest.permission.CAMERA)
@@ -137,6 +148,7 @@ fun ScanScreen(
 
 @Composable
 private fun CaptureContent(
+    secondPhotoRequest: String?,
     hasCameraPermission: Boolean,
     onRequestPermission: () -> Unit,
     onControllerReady: (CameraController) -> Unit,
@@ -150,6 +162,10 @@ private fun CaptureContent(
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        if (secondPhotoRequest != null) {
+            AgentNotice(kind = AgentNoticeKind.SECOND_PHOTO, message = secondPhotoRequest)
+        }
+
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -164,6 +180,8 @@ private fun CaptureContent(
                     onError = { },
                     modifier = Modifier.fillMaxSize(),
                 )
+                // Guia de encuadre: solo visual, no analiza la imagen.
+                GuiaEncuadre(modifier = Modifier.fillMaxSize())
             } else {
                 Text(
                     text = "Para tomar la foto de la vaina, la aplicacion necesita permiso " +
@@ -229,11 +247,25 @@ private fun PreviewContent(
             )
         }
 
-        Text(
-            text = "Revise que la vaina se vea completa y enfocada antes de analizar.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        val qualityRejection = state.qualityRejection
+        val secondPhotoRequest = state.secondPhotoRequest
+        when {
+            qualityRejection != null -> AgentNotice(
+                kind = AgentNoticeKind.PHOTO_REJECTED,
+                message = qualityRejection,
+            )
+
+            secondPhotoRequest != null -> AgentNotice(
+                kind = AgentNoticeKind.SECOND_PHOTO,
+                message = secondPhotoRequest,
+            )
+
+            else -> Text(
+                text = "Revise que la vaina se vea completa y enfocada antes de analizar.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         Spacer(Modifier.height(0.dp))
 
@@ -248,6 +280,62 @@ private fun PreviewContent(
             text = "Tomar otra foto",
             icon = Icons.Default.Refresh,
             onClick = onRetake,
+        )
+    }
+}
+
+/**
+ * Resultado inconcluso del AgenteDecision: ni con la segunda foto se alcanzo la
+ * confianza minima. Se dice "no se" en lugar de mostrar un diagnostico dudoso.
+ */
+@Composable
+private fun InconclusiveContent(
+    message: String,
+    onStartOver: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(64.dp),
+            )
+            Text(
+                text = "Resultado inconcluso",
+                style = MaterialTheme.typography.headlineSmall,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = "Ni con dos fotos el modelo tuvo suficiente seguridad, asi que no se " +
+                    "muestra un diagnostico. Esta vaina no se guarda en el historial.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        PrimaryAction(
+            text = "Analizar otra vez",
+            icon = Icons.Default.RestartAlt,
+            onClick = onStartOver,
         )
     }
 }

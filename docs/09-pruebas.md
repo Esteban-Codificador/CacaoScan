@@ -2,7 +2,8 @@
 
 ## 1. Qué se prueba automáticamente hoy
 
-**56 pruebas unitarias, todas en verde**, ejecutables en la JVM sin emulador:
+**82 pruebas unitarias**, ejecutables en la JVM sin emulador (56 previas + 26 añadidas con el modelo
+entrenado y los agentes):
 
 ```
 gradlew :app:testDebugUnitTest
@@ -18,6 +19,10 @@ gradlew :app:testDebugUnitTest
 | `HistoryViewModelTest` | 5 | Estado vacío ≠ error; mapeo de registros a filas; **borrado total denegado si la autenticación falla o el dispositivo no tiene bloqueo**; borrado efectivo tras autenticarse; cierre de la sesión autorizada |
 | `ScanDateFormatterTest` | 2 | Zona horaria y cambio de día |
 | `AdminCredentialStoreTest` | 10 | Creación, intentos restantes, **bloqueo tras 5 fallos**, **persistencia del bloqueo tras reiniciar**, expiración, registro corrupto |
+| `ModelSpecTest` | 4 | Configuración verificada del modelo real: entrada 0–255 sin recorte, sigmoide, **orden de etiquetas afectada=0 / sana=1** |
+| `AgenteCalidadCapturaTest` | 8 | Foto buena, **borrosa, oscura, sobreexpuesta**, reflejo localizado, prioridad luz > nitidez, registro de métricas, Laplaciano de imagen plana |
+| `AgenteDecisionTest` | 10 | **Alta confianza sana y monilia, duda → segunda foto → resuelto, duda → inconcluso, alerta de foco, sin alerta con pocos datos**, proporción < 40 %, ventana de 10, umbral inclusivo, salida NaN |
+| `OrquestadorAgentesTest` | 4 | **Una foto rechazada nunca llega al clasificador**, registros en agent_log, monitoreo con el historial, dudas e inconclusos no cuentan como definitivos |
 | `PasswordHasherTest` | 7 | Verificación correcta e incorrecta, **sal aleatoria**, reproducibilidad, **la contraseña no aparece en lo almacenado** |
 
 Las dos pruebas que más valor aportan son deliberadas:

@@ -4,23 +4,47 @@ Este documento explica cómo pasar del clasificador de demostración al modelo r
 
 ---
 
-## 1. Estado actual: la aplicación NO tiene un modelo entrenado
+## 1. Estado actual: modelo entrenado e integrado
 
-Debe quedar explícito, porque afecta a cómo se lee cualquier resultado que muestre la aplicación hoy:
+- El modelo **está entrenado, evaluado e integrado**: `app/src/main/assets/cacao_pod_classifier.tflite`
+  (3,3 MB, cuantización de pesos).
+- Arquitectura: **MobileNetV3Large** preentrenada en ImageNet, con transferencia de aprendizaje en dos
+  fases (cabeza con la base congelada, y luego ajuste fino del 30 % final de la red). Entrenado con
+  TensorFlow/Keras en Google Colab y exportado a TensorFlow Lite.
+- Datos: imágenes de vainas en dos carpetas, `afectada` y `sana`, divididas en 70 % entrenamiento,
+  15 % validación y 15 % prueba, con aumento de datos (giros, volteos, zoom, brillo y contraste).
+- Mientras el archivo exista, la app usa `TfLitePodClassifier` y **no** muestra el aviso de modo
+  demostración. Si se borra, vuelve a `MockPodClassifier` (ver sección 2).
 
-- El modelo de clasificación **todavía no ha sido entrenado ni evaluado**.
-- Mientras no exista el archivo `.tflite`, la aplicación arranca en **modo demostración**.
-- `MockPodClassifier` **no analiza la imagen**. Calcula una huella numérica a partir de unos pocos
-  píxeles y deriva de ella una categoría. El resultado es **determinista** (la misma foto da siempre
-  lo mismo, lo que hace las pruebas reproducibles) pero **arbitrario** respecto al estado real de la
-  vaina.
-- Todo resultado simulado se marca con `ClassificationOrigin.SIMULATION`, lo que obliga a la interfaz
-  a mostrar un aviso no descartable y deja el registro del historial marcado como simulado de forma
-  permanente.
+### Resultados en el conjunto de prueba (RNF04)
 
-**No existe ninguna medición de exactitud.** El IEEE830 fija en RNF04 una exactitud objetivo del
-≥85 % sobre el conjunto de prueba; eso es un **criterio de evaluación del modelo**, y no podrá
-afirmarse hasta que exista un conjunto de prueba real y una evaluación documentada.
+Evaluados sobre **280 imágenes que el modelo nunca vio** (185 afectadas, 95 sanas), con umbral 0,5:
+
+| Métrica | Valor |
+|---|---|
+| **Exactitud** | **86,8 %**: cumple RNF04 (≥ 85 %) |
+| AUC | 0,932 |
+
+| Clase | Precisión | Sensibilidad (recall) | F1 | Imágenes |
+|---|---|---|---|---|
+| Afectada | 0,898 | 0,903 | 0,900 | 185 |
+| Sana | 0,809 | 0,800 | 0,804 | 95 |
+
+Matriz de confusión (derivada de las métricas anteriores):
+
+| | Predicho afectada | Predicho sana |
+|---|---|---|
+| **Real afectada** | 167 | 18 |
+| **Real sana** | 19 | 76 |
+
+Lectura: el modelo detecta el 90 % de las vainas con monilia. El error más costoso, una vaina enferma
+clasificada como sana, ocurrió en 18 de 185 casos. La clase sana tiene menos imágenes y por eso rinde
+algo peor. En la app, el `AgenteDecision` no da un resultado definitivo cuando la confianza es menor
+que 0,75: pide una segunda foto o declara el resultado inconcluso (ver `agents/` y
+`UmbralesAgentes`).
+
+> El cumplimiento de RNF04 es ajustado (86,8 % frente a 85 %). Para mejorar, convendría recoger más
+> imágenes de vainas sanas y fotos tomadas en las condiciones reales de campo.
 
 ---
 
@@ -58,20 +82,20 @@ Si se prefiere otro nombre, cambiarlo en `ModelSpec.DEFAULT_ASSET_FILE_NAME`.
 
 ### Paso 2 — Confirmar los parámetros en `ModelSpec.kt`
 
-**Los valores actuales son una propuesta razonable, no un hecho.** Deben confirmarse contra el
-modelo entrenado antes de dar por buena ninguna clasificación:
+La configuración del modelo entrenado está en `ModelSpec.MOBILENETV3_CACAO_V1` y es la que inyecta
+`ClassifierModule`. Los valores por defecto de `ModelSpec()` son genéricos y solo los usan las pruebas.
+Valores **verificados sobre el `.tflite` real**:
 
-| Parámetro | Valor propuesto | Qué hay que confirmar |
+| Parámetro | Valor | Cómo se confirmó |
 |---|---|---|
-| `inputWidth` / `inputHeight` | 224 × 224 | Resolución de entrada usada al entrenar |
-| `normalization` | `ZERO_TO_ONE` | ¿`pixel/255`, `(pixel/127.5)-1`, o entero sin escalar? |
-| `outputFormat` | `SOFTMAX_TWO_CLASS` | ¿Dos salidas softmax o una salida sigmoide? |
-| `labelOrder` | `[HEALTHY, MONILIA_AFFECTED]` | **Orden exacto de las clases en la capa de salida** |
-| `modelVersion` | `"sin-modelo"` | Identificador del modelo, para trazabilidad |
+| `inputWidth` / `inputHeight` | 224 × 224 | Tensor de entrada `[1, 224, 224, 3]` |
+| `normalization` | `RAW_0_255` | Entrada `float32`. MobileNetV3 de Keras trae la normalización dentro del modelo (`include_preprocessing=True`): **no se divide entre 255**. Con `ZERO_TO_ONE` el modelo devuelve casi siempre el mismo valor (unos 0,27) para cualquier imagen |
+| `resizeMode` | `STRETCH` | `image_dataset_from_directory` redimensiona la imagen completa sin recortar |
+| `outputFormat` | `SIGMOID_SINGLE` | Tensor de salida `[1, 1]` |
+| `labelOrder` | `[MONILIA_AFFECTED, HEALTHY]` | Orden alfabético de las carpetas: `afectada` = 0, `sana` = 1. La sigmoide es la probabilidad de **sana** |
+| `modelVersion` | `mobilenetv3-large-cacao-v1` | Identificador para el historial |
 
-> **El error más peligroso es `labelOrder`.** Si el orden está invertido, la aplicación no falla ni
-> avisa: simplemente dice «sana» cuando debería decir «monilia». Confírmelo antes que ningún otro
-> parámetro.
+`ModelSpecTest` fija estos valores: si alguien los cambia por error, las pruebas fallan.
 
 ### Paso 3 — Obtener esos valores del archivo
 
@@ -88,7 +112,7 @@ print("SALIDA  :", interpreter.get_output_details())
 ```
 
 - `shape` de la entrada da `inputWidth` e `inputHeight` (formato `[1, alto, ancho, 3]`).
-- `dtype` `float32` → `ZERO_TO_ONE` o `MINUS_ONE_TO_ONE` según el preprocesamiento del
+- `dtype` `float32` → `ZERO_TO_ONE`, `MINUS_ONE_TO_ONE` o `RAW_0_255` según el preprocesamiento del
   entrenamiento; `uint8` → `UINT8_RAW`.
 - `shape` de la salida `[1, 2]` → `SOFTMAX_TWO_CLASS`; `[1, 1]` → `SIGMOID_SINGLE`.
 - El orden de las etiquetas es el que se usó al construir el generador de datos durante el
@@ -126,6 +150,8 @@ cuando se corrija ese empaquetado consistirá en cambiar una línea de `app/buil
 - **Un solo intérprete, reutilizado:** crearlo en cada clasificación consumiría buena parte del
   presupuesto de 5 s de RNF01. Como no es seguro para uso concurrente, las llamadas se serializan
   con un `Mutex`.
+- **Sin compresión en el APK:** `app/build.gradle.kts` declara `noCompress += "tflite"`, porque la
+  carga por memory mapping exige que el archivo no esté comprimido.
 - **Tipo de salida consultado al modelo:** si la capa de salida es `UINT8`, se descuantiza con la
   escala y el punto cero que declara el propio archivo, en lugar de asumir un formato.
 
@@ -145,7 +171,8 @@ La aplicación solo consume el resultado. No se debe:
 ## 6. Evaluación del modelo (fuera de la app)
 
 RNF04 exige evaluar con exactitud, precisión, sensibilidad y matriz de confusión. Eso se hace sobre
-el conjunto de prueba, en el entorno de entrenamiento, y se documenta aparte. La aplicación no puede
+el conjunto de prueba, en el entorno de entrenamiento. Los resultados del modelo actual están en la
+sección 1 de este documento. La aplicación no puede
 —ni debe— afirmar nada sobre su propia exactitud.
 
 Lo que la aplicación **sí** aporta como evidencia es el **tiempo real de inferencia**, que mide y
